@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../services/api.dart';
+import '../services/seat_map_detector.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/skeleton.dart';
+
 import 'package:tabler_icons_plus/tabler_icons_plus.dart';
 
 class SeatBuilderScreen extends StatefulWidget {
@@ -27,6 +30,7 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
   bool _loadingTheatres = true;
   bool _loadingAuditoriums = false;
   bool _loadingLayout = false;
+  bool _importing = false;
 
   List<List<Map<String, dynamic>>> _grid = [];
   int _rows = 10;
@@ -702,6 +706,129 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
     }
   }
 
+  Future<void> _importSeatMap() async {
+    if (_importing) return;
+    final picker = ImagePicker();
+    final XFile? file = await picker.pickImage(source: ImageSource.gallery);
+    if (file == null) return;
+    setState(() => _importing = true);
+    try {
+      final bytes = await file.readAsBytes();
+      final detection = await SeatMapDetector.detect(bytes);
+      if (!mounted) return;
+      if (detection.seatCount == 0) {
+        AppToast.show(
+          context,
+          'No seats found. Use a clearer seat-map image or build the grid manually.',
+          type: AppToastType.error,
+        );
+        return;
+      }
+      final use = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF1E2227),
+          title: const Text(
+            'Seat map detected',
+            style: TextStyle(color: Color(0xFFF4F4F5)),
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.memory(
+                      bytes,
+                      height: 240,
+                      fit: BoxFit.contain,
+                      gaplessPlayback: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '${detection.seatCount} seats · ${detection.rows} rows · ${detection.cols} columns',
+                    style: const TextStyle(
+                      color: Color(0xFFF4F4F5),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Rows, aisles and seat colours were detected. Colours become seat types — use Paint to adjust before saving.',
+                    style: TextStyle(
+                      color: Color(0xFFA1A1AA),
+                      fontSize: 11,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'This replaces the current grid (unsaved changes will be lost).',
+                    style: TextStyle(color: Color(0xFFF2B84B), fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFC8FF1F),
+                foregroundColor: const Color(0xFF171B1F),
+              ),
+              child: const Text('Use layout'),
+            ),
+          ],
+        ),
+      );
+      if (use == true && mounted) _applyImportedLayout(detection);
+    } catch (e) {
+      if (mounted) {
+        final detail = e.toString().replaceFirst('Exception: ', '');
+        AppToast.show(
+          context,
+          'Could not read that image. ${detail.length > 120 ? '${detail.substring(0, 120)}…' : detail}',
+          type: AppToastType.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _importing = false);
+    }
+  }
+
+  void _applyImportedLayout(SeatMapDetection detection) {
+    setState(() {
+      _grid = detection.grid;
+      _rows = detection.rows;
+      _cols = detection.cols;
+      _rowsCtrl.text = _rows.toString();
+      _colsCtrl.text = _cols.toString();
+      _useRowLetters = true;
+      _numberingMode = 'compact';
+      _numberingDir = 'ltr';
+      _rowLabelCtrls.clear();
+      for (var y = 0; y < _grid.length; y++) {
+        _rowLabelCtrls[y] = TextEditingController(text: _rowLabel(y));
+        _renumberRow(y);
+      }
+    });
+    AppToast.show(
+      context,
+      '${detection.seatCount} seats imported. Review the grid, then save.',
+      type: AppToastType.success,
+    );
+  }
+
   Widget _legend(String label, Color color) {
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -1093,6 +1220,77 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
 
   List<Widget> _builderWidgets() {
     return [
+      Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF222226),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFF2C2C32)),
+        ),
+        child: Row(
+          children: [
+            const Icon(
+              TablerIcons.photoPlus,
+              size: 20,
+              color: Color(0xFFC8FF1F),
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Build from a seat-map image',
+                    style: TextStyle(
+                      color: Color(0xFFF4F4F5),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Upload the chart. Seats, rows, aisles and colours are detected, then you can edit them.',
+                    style: TextStyle(
+                      color: Color(0xFFA1A1AA),
+                      fontSize: 10,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            ElevatedButton(
+              onPressed: _importing ? null : _importSeatMap,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFC8FF1F),
+                foregroundColor: const Color(0xFF171B1F),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+              ),
+              child: Text(
+                _importing ? 'Reading…' : 'Import',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      if (_importing)
+        const Padding(
+          padding: EdgeInsets.only(top: 8),
+          child: LinearProgressIndicator(
+            minHeight: 2,
+            color: Color(0xFFC8FF1F),
+            backgroundColor: Color(0xFF2C2C32),
+          ),
+        ),
+      const SizedBox(height: 12),
       Row(
         children: [
           Expanded(
