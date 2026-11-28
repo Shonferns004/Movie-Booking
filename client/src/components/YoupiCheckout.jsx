@@ -308,6 +308,13 @@ export default function YoupiCheckout({
 
   async function cancelPayment() {
     if (cancelBusy) return;
+    // Once the UPI app has been opened the money may already be in flight.
+    // Closing must not cancel the gateway session, otherwise a late credit
+    // can never be matched and the seat would never be booked.
+    if (launchedRef.current) {
+      onBack?.();
+      return;
+    }
     setCancelBusy(true);
     try {
       if (paymentId) await api.post(`/payments/youpi/checkout/${paymentId}/cancel`);
@@ -531,15 +538,16 @@ export default function YoupiCheckout({
             <div>
               <p className="text-sm font-semibold">Confirming payment…</p>
               <p className="mt-1 text-[11px] text-[#B5AFA6]">Checking with your bank. This can take a few seconds.</p>
+              <p className="mt-1 text-[10px] text-[#B5AFA6]/70">You can leave safely — the ticket appears in My Tickets once confirmed.</p>
             </div>
             {showEscape && (
               <button
                 type="button"
                 onClick={cancelPayment}
                 disabled={cancelBusy}
-                className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full px-4 py-2 text-[11px] font-semibold text-[#B5AFA6] transition-colors hover:text-[#F08A80] disabled:opacity-50"
+                className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full px-4 py-2 text-[11px] font-semibold text-[#B5AFA6] transition-colors hover:text-[#C8FF1F] disabled:opacity-50"
               >
-                {cancelBusy ? 'Cancelling…' : 'Taking too long? Cancel'}
+                Back to seats
               </button>
             )}
           </div>
