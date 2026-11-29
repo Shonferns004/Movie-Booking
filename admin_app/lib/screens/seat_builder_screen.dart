@@ -1207,19 +1207,19 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
   Color _colorFor(String type) {
     switch (type) {
       case 'premium':
-        return Colors.amber;
+        return const Color(0xFFE2A93B);
       case 'recliner':
-        return Colors.green;
+        return const Color(0xFF6FBF8B);
       case 'wheelchair':
-        return Colors.blue;
+        return const Color(0xFF5B8DEF);
       case 'gap':
         return Colors.transparent;
       case 'disabled':
-        return Colors.grey;
+        return const Color(0xFF8E8E96);
       case 'empty':
-        return Colors.black26;
+        return Colors.transparent;
       default:
-        return Colors.lightBlue;
+        return const Color(0xFF4FA3C7);
     }
   }
 
@@ -1756,13 +1756,13 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
       Wrap(
         spacing: 8,
         children: [
-          _legend('Standard', Colors.lightBlue),
-          _legend('Premium', Colors.amber),
-          _legend('Recliner', Colors.green),
-          _legend('Wheelchair', Colors.blue),
+          _legend('Standard', const Color(0xFF4FA3C7)),
+          _legend('Premium', const Color(0xFFE2A93B)),
+          _legend('Recliner', const Color(0xFF6FBF8B)),
+          _legend('Wheelchair', const Color(0xFF5B8DEF)),
           _legend('Gap', Colors.transparent),
-          _legend('Disabled', Colors.grey),
-          _legend('Empty', Colors.black26),
+          _legend('Disabled', const Color(0xFF8E8E96)),
+          _legend('Empty', Colors.transparent),
         ],
       ),
       const SizedBox(height: 12),
@@ -1779,6 +1779,13 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
             children: _grid.asMap().entries.map((entry) {
               final y = entry.key;
               final row = entry.value;
+              final hasSeats = row.any(
+                (cell) => cell['type'] != 'gap' && cell['type'] != 'empty',
+              );
+              if (!hasSeats) {
+                // Section break: keep the vertical gap, but no empty row boxes.
+                return const SizedBox(height: 18);
+              }
               return Padding(
                 padding: const EdgeInsets.only(bottom: 6),
                 child: Row(
@@ -1818,6 +1825,8 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                         if (cell['merged'] == true)
                           return const SizedBox.shrink();
                         final span = (cell['col_span'] ?? 1) as int;
+                        final isSeat =
+                            cell['type'] != 'gap' && cell['type'] != 'empty';
                         return Padding(
                           padding: const EdgeInsets.only(right: 4),
                           child: GestureDetector(
@@ -1826,21 +1835,35 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                               width: 40.0 * span + 4.0 * (span - 1),
                               height: 40,
                               alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: _colorFor(cell['type']),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(color: Colors.white54),
-                              ),
-                              child: Text(
-                                (cell['type'] == 'gap' ||
-                                        cell['type'] == 'empty')
-                                    ? ''
-                                    : (cell['label'] ?? ''),
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  color: Colors.white,
-                                ),
-                              ),
+                              decoration: isSeat
+                                  ? BoxDecoration(
+                                      color: _colorFor(cell['type']),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.18,
+                                        ),
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: _colorFor(cell['type'])
+                                              .withValues(alpha: 0.22),
+                                          blurRadius: 6,
+                                          offset: const Offset(0, 2),
+                                        ),
+                                      ],
+                                    )
+                                  : null,
+                              child: isSeat
+                                  ? Text(
+                                      (cell['label'] ?? '').toString(),
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : null,
                             ),
                           ),
                         );
