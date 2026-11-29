@@ -438,6 +438,7 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
             'col_span': (s['col_span'] as num?)?.toInt() ?? 1,
             'merged': false,
             'manual': true,
+            'category_name': (s['category_name'] ?? '').toString(),
           };
         }
         _useRowLetters = g.any(
@@ -466,16 +467,22 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
   String _seatToType(Map<String, dynamic> s) {
     if (s['seat_type'] == 'gap') return 'gap';
     if (s['accessible'] == true) return 'wheelchair';
-    switch ((s['category_name'] ?? '').toString().toLowerCase()) {
-      case 'prime':
-        return 'premium';
-      case 'recliner':
-        return 'recliner';
-      case 'handicapped':
-        return 'wheelchair';
-      default:
-        return 'standard';
+    final category = (s['category_name'] ?? '').toString().toLowerCase();
+    if (category.contains('reclin')) return 'recliner';
+    if (category.contains('wheel') ||
+        category.contains('handicap') ||
+        category.contains('access')) {
+      return 'wheelchair';
     }
+    if (category.contains('premium') ||
+        category.contains('prime') ||
+        category.contains('gold') ||
+        category.contains('platinum') ||
+        category.contains('royal') ||
+        category.contains('balcony')) {
+      return 'premium';
+    }
+    return 'standard';
   }
 
   String _rowLabel(int y) {
@@ -490,6 +497,7 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
 
   void _applySeatType(Map<String, dynamic> cell, String type, int x, int y) {
     cell['type'] = type;
+    cell['category_name'] = '';
     if (type == 'gap' || type == 'empty') {
       cell['label'] = '';
       cell['seat_number'] = '';
@@ -706,6 +714,69 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
     }
   }
 
+  String _findCategory(List<String> names, List<String> keywords) {
+    for (final name in names) {
+      final lower = name.toLowerCase();
+      for (final keyword in keywords) {
+        if (lower.contains(keyword)) return name;
+      }
+    }
+    return names.isEmpty ? '' : names.first;
+  }
+
+  String _categoryForType(String type, List<String> names) {
+    switch (type) {
+      case 'recliner':
+        return _findCategory(names, const ['recliner']);
+      case 'wheelchair':
+      case 'disabled':
+        return _findCategory(names, const ['handicap', 'wheel', 'access']);
+      case 'premium':
+        return _findCategory(names, const [
+          'premium',
+          'prime',
+          'gold',
+          'platinum',
+          'royal',
+          'balcony',
+        ]);
+      default:
+        return _findCategory(names, const ['classic', 'standard', 'normal']);
+    }
+  }
+
+  String _typeForCategory(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('reclin')) return 'recliner';
+    if (lower.contains('wheel') ||
+        lower.contains('handicap') ||
+        lower.contains('access')) {
+      return 'wheelchair';
+    }
+    if (lower.contains('premium') ||
+        lower.contains('prime') ||
+        lower.contains('gold') ||
+        lower.contains('platinum') ||
+        lower.contains('royal') ||
+        lower.contains('balcony')) {
+      return 'premium';
+    }
+    return 'standard';
+  }
+
+  String _defaultCategoryForRow(
+    List<Map<String, dynamic>> row,
+    List<String> names,
+  ) {
+    for (final cell in row) {
+      final type = cell['type']?.toString();
+      if (type != null && type != 'empty' && type != 'gap') {
+        return _categoryForType(type, names);
+      }
+    }
+    return names.isEmpty ? '' : names.first;
+  }
+
   Future<void> _importSeatMap() async {
     if (_importing) return;
     final picker = ImagePicker();
@@ -764,7 +835,7 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Rows, aisles and seat colours were detected. Colours become seat types — use Paint to adjust before saving.',
+                    'Aisles and section gaps are kept. Next, give each row its category.',
                     style: TextStyle(
                       color: Color(0xFFA1A1AA),
                       fontSize: 11,
@@ -791,12 +862,17 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                 backgroundColor: const Color(0xFFC8FF1F),
                 foregroundColor: const Color(0xFF171B1F),
               ),
-              child: const Text('Use layout'),
+              child: const Text('Continue'),
             ),
           ],
         ),
       );
-      if (use == true && mounted) _applyImportedLayout(detection);
+      if (use == true && mounted) {
+        final categories = await _assignCategories(detection);
+        if (categories != null && mounted) {
+          _applyImportedLayout(detection, categories);
+        }
+      }
     } catch (e) {
       if (mounted) {
         final detail = e.toString().replaceFirst('Exception: ', '');
@@ -811,7 +887,282 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
     }
   }
 
-  void _applyImportedLayout(SeatMapDetection detection) {
+  Future<Map<int, String>?> _assignCategories(
+    SeatMapDetection detection,
+  ) async {
+    var categoryNames = <String>[
+      'Classic',
+      'Premium',
+      'Prime',
+      'Recliner',
+      'Handicapped',
+    ];
+    try {
+      final fetched = await Api.getCategories(widget.token);
+      final names = fetched
+          .map(
+            (item) => item is Map ? (item['name'] ?? '').toString().trim() : '',
+          )
+          .where((name) => name.isNotEmpty)
+          .toList();
+      if (names.isNotEmpty) categoryNames = names;
+    } catch (_) {}
+    final rowCategories = <int, String>{
+      for (var y = 0; y < detection.rows; y++)
+        y: _defaultCategoryForRow(detection.grid[y], categoryNames),
+    };
+    var bulkCategory = '';
+    var categoryError = '';
+    var addingCategory = false;
+    final newCategoryCtrl = TextEditingController();
+    final result = await showDialog<Map<int, String>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            backgroundColor: const Color(0xFF1E2227),
+            title: const Text(
+              'Assign seat categories',
+              style: TextStyle(color: Color(0xFFF4F4F5)),
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${detection.rows} rows · ${detection.seatCount} seats',
+                      style: const TextStyle(
+                        color: Color(0xFFF4F4F5),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Pick a category for each row. Add Gold, Platinum or any custom category below.',
+                      style: TextStyle(
+                        color: Color(0xFFA1A1AA),
+                        fontSize: 11,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: bulkCategory.isEmpty ? null : bulkCategory,
+                      decoration: const InputDecoration(
+                        labelText: 'Set all rows to',
+                      ),
+                      dropdownColor: const Color(0xFF252A30),
+                      style: const TextStyle(
+                        color: Color(0xFFF4F4F5),
+                        fontSize: 12,
+                      ),
+                      items: categoryNames
+                          .map(
+                            (name) => DropdownMenuItem(
+                              value: name,
+                              child: Text(name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setDialogState(() {
+                          bulkCategory = value;
+                          for (var y = 0; y < detection.rows; y++) {
+                            if (detection.seatsPerRow[y] > 0) {
+                              rowCategories[y] = value;
+                            }
+                          }
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                    ...List.generate(detection.rows, (y) {
+                      final count = detection.seatsPerRow[y];
+                      if (count == 0) {
+                        return const Divider(
+                          height: 16,
+                          color: Color(0xFF2C2C32),
+                        );
+                      }
+                      final selected =
+                          rowCategories[y] ??
+                          (categoryNames.isNotEmpty
+                              ? categoryNames.first
+                              : null);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 28,
+                              child: Text(
+                                _rowLabel(y),
+                                style: const TextStyle(
+                                  color: Color(0xFFC8FF1F),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: 62,
+                              child: Text(
+                                '$count seats',
+                                style: const TextStyle(
+                                  color: Color(0xFFA1A1AA),
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            DropdownButton<String>(
+                              value: selected,
+                              dropdownColor: const Color(0xFF252A30),
+                              style: const TextStyle(
+                                color: Color(0xFFF4F4F5),
+                                fontSize: 12,
+                              ),
+                              underline: const SizedBox.shrink(),
+                              items: categoryNames
+                                  .map(
+                                    (name) => DropdownMenuItem(
+                                      value: name,
+                                      child: Text(name),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (value) {
+                                if (value == null) return;
+                                setDialogState(() => rowCategories[y] = value);
+                              },
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                    const Divider(height: 20, color: Color(0xFF2C2C32)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: newCategoryCtrl,
+                            style: const TextStyle(
+                              color: Color(0xFFF4F4F5),
+                              fontSize: 12,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'New category (Gold, Platinum…)',
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ElevatedButton(
+                          onPressed: addingCategory
+                              ? null
+                              : () async {
+                                  final name = newCategoryCtrl.text.trim();
+                                  if (name.isEmpty) {
+                                    setDialogState(
+                                      () => categoryError =
+                                          'Enter a category name.',
+                                    );
+                                    return;
+                                  }
+                                  setDialogState(() {
+                                    addingCategory = true;
+                                    categoryError = '';
+                                  });
+                                  try {
+                                    await Api.createCategory(
+                                      widget.token,
+                                      name,
+                                    );
+                                    if (!categoryNames.any(
+                                      (existing) =>
+                                          existing.toLowerCase() ==
+                                          name.toLowerCase(),
+                                    )) {
+                                      categoryNames = [...categoryNames, name];
+                                    }
+                                    newCategoryCtrl.clear();
+                                    if (!ctx.mounted) return;
+                                    setDialogState(
+                                      () => addingCategory = false,
+                                    );
+                                  } catch (_) {
+                                    if (!ctx.mounted) return;
+                                    setDialogState(() {
+                                      addingCategory = false;
+                                      categoryError =
+                                          'Could not add that category.';
+                                    });
+                                  }
+                                },
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFFC8FF1F),
+                            foregroundColor: const Color(0xFF171B1F),
+                          ),
+                          child: Text(addingCategory ? 'Adding…' : 'Add'),
+                        ),
+                      ],
+                    ),
+                    if (categoryError.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          categoryError,
+                          style: const TextStyle(
+                            color: Color(0xFFF08A80),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, null),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () =>
+                    Navigator.pop(ctx, Map<int, String>.from(rowCategories)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFC8FF1F),
+                  foregroundColor: const Color(0xFF171B1F),
+                ),
+                child: const Text('Apply'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    newCategoryCtrl.dispose();
+    return result;
+  }
+
+  void _applyImportedLayout(
+    SeatMapDetection detection,
+    Map<int, String> rowCategories,
+  ) {
+    for (var y = 0; y < detection.grid.length; y++) {
+      final category = rowCategories[y] ?? '';
+      for (final cell in detection.grid[y]) {
+        final type = cell['type']?.toString();
+        if (type == null || type == 'empty' || type == 'gap') continue;
+        cell['category_name'] = category;
+        cell['type'] = _typeForCategory(category);
+      }
+    }
     setState(() {
       _grid = detection.grid;
       _rows = detection.rows;

@@ -197,7 +197,11 @@ export async function saveLayout(auditoriumId, { rows, cols, grid }) {
         const seatNumber = String(cell.seat_number || x + 1);
         const seatKey = cell.label || (rowLabel ? `${rowLabel}${seatNumber}` : seatNumber);
         const colSpan = Number(cell.col_span) > 1 ? Number(cell.col_span) : 1;
-        const categoryId = categoryByName.get(CATEGORY_MAP[cell.type]) || null;
+        const explicitCategory = String(cell.category_name || '').trim().toLowerCase();
+        const categoryId =
+          (explicitCategory ? categoryByName.get(explicitCategory) : null) ||
+          categoryByName.get(CATEGORY_MAP[cell.type]) ||
+          null;
 
         await client.query(
           `INSERT INTO seats

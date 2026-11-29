@@ -149,6 +149,33 @@ class SeatMapDetector {
       );
     }
 
+    // Keep the larger gaps between sections as blank rows so the imported
+    // layout still reads like the chart (Balcony / Stalls / Circle etc.).
+    final gaps = <int>[];
+    for (var i = 1; i < bands.length; i++) {
+      gaps.add(math.max(0, bands[i][0] - bands[i - 1][1] - 1));
+    }
+    gaps.sort();
+    final medianGap = gaps.isEmpty ? 0 : gaps[gaps.length ~/ 2];
+    final bandRow = <int>[];
+    var layoutRow = 0;
+    for (var i = 0; i < bands.length; i++) {
+      if (i > 0) {
+        final gap = bands[i][0] - bands[i - 1][1] - 1;
+        var extra = 0;
+        if (medianGap > 0) {
+          if (gap > medianGap * 3) {
+            extra = 2;
+          } else if (gap > medianGap * 1.7) {
+            extra = 1;
+          }
+        }
+        layoutRow += 1 + extra;
+      }
+      bandRow.add(layoutRow);
+    }
+    final layoutRows = layoutRow + 1;
+
     // 3. Vertical runs inside every band. A run wider than ~1.25x the row
     // height is split into multiple seats (the "HOUSE FULL" blocks).
     final allRuns = <_Run>[];
@@ -264,9 +291,9 @@ class SeatMapDetector {
         preview: preview,
       );
     }
-    if (bands.length > 60 || cols > 90) {
+    if (layoutRows > 60 || cols > 90) {
       throw StateError(
-        'This chart is too large to map automatically (${bands.length} rows × $cols columns). Crop it to just the seating area and try again.',
+        'This chart is too large to map automatically ($layoutRows rows × $cols columns). Crop it to just the seating area and try again.',
       );
     }
     final clusterIndex = <_Cluster, int>{
@@ -275,7 +302,7 @@ class SeatMapDetector {
 
     // 5. Build the grid.
     final grid = List.generate(
-      bands.length,
+      layoutRows,
       (_) => List.generate(
         cols,
         (_) => <String, dynamic>{
@@ -286,10 +313,11 @@ class SeatMapDetector {
           'col_span': 1,
           'merged': false,
           'manual': false,
+          'category_name': '',
         },
       ),
     );
-    final seatsPerRow = List<int>.filled(bands.length, 0);
+    final seatsPerRow = List<int>.filled(layoutRows, 0);
     for (final run in allRuns) {
       var nearest = clusters.first;
       var nearestDistance = double.infinity;
@@ -303,12 +331,13 @@ class SeatMapDetector {
       final x = clusterIndex[nearest]!;
       final bandIndex = run.bandIndex;
       if (bandIndex < 0 || bandIndex >= bands.length) continue;
-      final rowLabel = _rowLabel(bandIndex);
+      final gridY = bandRow[bandIndex];
+      final rowLabel = _rowLabel(gridY);
       final colour = _averageColour(rgba, width, mask, run);
       final type = _typeFor(run, medianWidth, colour);
-      seatsPerRow[bandIndex]++;
-      final seatNumber = seatsPerRow[bandIndex];
-      grid[bandIndex][x] = <String, dynamic>{
+      seatsPerRow[gridY]++;
+      final seatNumber = seatsPerRow[gridY];
+      grid[gridY][x] = <String, dynamic>{
         'type': type,
         'label': '$rowLabel$seatNumber',
         'row_label': rowLabel,
@@ -316,6 +345,7 @@ class SeatMapDetector {
         'col_span': 1,
         'merged': false,
         'manual': false,
+        'category_name': '',
       };
     }
 
@@ -327,7 +357,7 @@ class SeatMapDetector {
     }
     return SeatMapDetection(
       grid: grid,
-      rows: grid.length,
+      rows: layoutRows,
       cols: cols,
       seatCount: seatCount,
       seatsPerRow: seatsPerRow,

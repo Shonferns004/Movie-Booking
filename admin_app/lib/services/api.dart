@@ -158,12 +158,11 @@ class Api {
   static Future<List<dynamic>> getCancellationRequests(
     String token, {
     String? status,
-  }) =>
-      _getList(
-        token,
-        '/bookings/cancellation-requests${status == null ? '' : '?status=$status'}',
-        'Failed to load cancellation requests',
-      );
+  }) => _getList(
+    token,
+    '/bookings/cancellation-requests${status == null ? '' : '?status=$status'}',
+    'Failed to load cancellation requests',
+  );
 
   static Future<Map<String, dynamic>> approveCancellationRequest(
     String token,
@@ -218,7 +217,12 @@ class Api {
     final body = <String, dynamic>{'status': status};
     if (utr != null && utr.trim().isNotEmpty) body['utr'] = utr.trim();
     if (note != null && note.trim().isNotEmpty) body['note'] = note.trim();
-    final res = await _request(token, 'PATCH', '/bookings/refunds/$refundId', body: body);
+    final res = await _request(
+      token,
+      'PATCH',
+      '/bookings/refunds/$refundId',
+      body: body,
+    );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception(_message(res, 'Failed to update the refund'));
   }
@@ -231,9 +235,15 @@ class Api {
     int? refundMinor,
   }) async {
     final body = <String, dynamic>{'refundMode': refundMode};
-    if (reason != null && reason.trim().isNotEmpty) body['reason'] = reason.trim();
+    if (reason != null && reason.trim().isNotEmpty)
+      body['reason'] = reason.trim();
     if (refundMinor != null) body['refundMinor'] = refundMinor;
-    final res = await _request(token, 'POST', '/bookings/admin/$bookingId/cancel', body: body);
+    final res = await _request(
+      token,
+      'POST',
+      '/bookings/admin/$bookingId/cancel',
+      body: body,
+    );
     if (res.statusCode == 200) return jsonDecode(res.body);
     throw Exception(_message(res, 'Failed to cancel the booking'));
   }
@@ -305,6 +315,25 @@ class Api {
   static Future<List<dynamic>> getCategories(String token) =>
       _getList(token, '/theatres/categories', 'Failed to load categories');
 
+  static Future<Map<String, dynamic>> createCategory(
+    String token,
+    String name,
+  ) async {
+    final res = await _request(
+      token,
+      'POST',
+      '/admin/seat-categories',
+      body: {'name': name.trim()},
+    );
+    if (res.statusCode != 201 && res.statusCode != 200) {
+      throw Exception('Failed to create category: ${res.body}');
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    final category = data['category'];
+    if (category is Map) return Map<String, dynamic>.from(category);
+    return <String, dynamic>{};
+  }
+
   static Future<Map<String, dynamic>> getShowSeats(
     String token,
     String showId,
@@ -359,12 +388,14 @@ class Api {
       req.fields['type'] = type;
       // MultipartFile.fromPath defaults to application/octet-stream, so the
       // real image mime type has to be supplied explicitly.
-      req.files.add(await http.MultipartFile.fromPath(
-        'file',
-        file.path,
-        filename: file.name.isEmpty ? 'upload' : file.name,
-        contentType: _mediaTypeFor(file),
-      ));
+      req.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          file.path,
+          filename: file.name.isEmpty ? 'upload' : file.name,
+          contentType: _mediaTypeFor(file),
+        ),
+      );
       return req.send();
     }
 
@@ -428,37 +459,69 @@ class Api {
 
   // --- Community content (landing page) -------------------------------------
   static Future<List<dynamic>> getCommunityEvents(String token) async {
-    final data = await _getMap(token, '/community/admin/events', 'Failed to load events');
+    final data = await _getMap(
+      token,
+      '/community/admin/events',
+      'Failed to load events',
+    );
     return (data['events'] as List?) ?? const [];
   }
 
-  static Future<void> createCommunityEvent(String token, Map<String, dynamic> data) async {
-    final res = await _request(token, 'POST', '/community/admin/events', body: data);
-    if (res.statusCode != 201) throw Exception('Failed to create event: ${res.body}');
+  static Future<void> createCommunityEvent(
+    String token,
+    Map<String, dynamic> data,
+  ) async {
+    final res = await _request(
+      token,
+      'POST',
+      '/community/admin/events',
+      body: data,
+    );
+    if (res.statusCode != 201)
+      throw Exception('Failed to create event: ${res.body}');
   }
 
   static Future<void> deleteCommunityEvent(String token, String id) async {
     final res = await _request(token, 'DELETE', '/community/admin/events/$id');
-    if (res.statusCode != 200) throw Exception('Failed to delete event: ${res.body}');
+    if (res.statusCode != 200)
+      throw Exception('Failed to delete event: ${res.body}');
   }
 
   static Future<List<dynamic>> getCommunityNotices(String token) async {
-    final data = await _getMap(token, '/community/admin/notices', 'Failed to load notices');
+    final data = await _getMap(
+      token,
+      '/community/admin/notices',
+      'Failed to load notices',
+    );
     return (data['notices'] as List?) ?? const [];
   }
 
-  static Future<void> createCommunityNotice(String token, Map<String, dynamic> data) async {
-    final res = await _request(token, 'POST', '/community/admin/notices', body: data);
-    if (res.statusCode != 201) throw Exception('Failed to create notice: ${res.body}');
+  static Future<void> createCommunityNotice(
+    String token,
+    Map<String, dynamic> data,
+  ) async {
+    final res = await _request(
+      token,
+      'POST',
+      '/community/admin/notices',
+      body: data,
+    );
+    if (res.statusCode != 201)
+      throw Exception('Failed to create notice: ${res.body}');
   }
 
   static Future<void> deleteCommunityNotice(String token, String id) async {
     final res = await _request(token, 'DELETE', '/community/admin/notices/$id');
-    if (res.statusCode != 200) throw Exception('Failed to delete notice: ${res.body}');
+    if (res.statusCode != 200)
+      throw Exception('Failed to delete notice: ${res.body}');
   }
 
   static Future<List<dynamic>> getHeroImages(String token) async {
-    final data = await _getMap(token, '/community/admin/hero', 'Failed to load hero images');
+    final data = await _getMap(
+      token,
+      '/community/admin/hero',
+      'Failed to load hero images',
+    );
     return (data['images'] as List?) ?? const [];
   }
 
@@ -469,18 +532,25 @@ class Api {
     String? caption,
     String placement = 'hero',
   }) async {
-    final request = http.MultipartRequest('POST', Uri.parse('$baseUrl/community/admin/hero'));
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse('$baseUrl/community/admin/hero'),
+    );
     request.headers['Authorization'] = 'Bearer $token';
     request.fields['placement'] = placement;
-    if (caption != null && caption.trim().isNotEmpty) request.fields['caption'] = caption.trim();
-    if (url != null && url.trim().isNotEmpty) request.fields['url'] = url.trim();
+    if (caption != null && caption.trim().isNotEmpty)
+      request.fields['caption'] = caption.trim();
+    if (url != null && url.trim().isNotEmpty)
+      request.fields['url'] = url.trim();
     if (file != null) {
-      request.files.add(await http.MultipartFile.fromPath(
-        'file',
-        file.path,
-        filename: file.name.isEmpty ? 'hero.jpg' : file.name,
-        contentType: _mediaTypeFor(file),
-      ));
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          file.path,
+          filename: file.name.isEmpty ? 'hero.jpg' : file.name,
+          contentType: _mediaTypeFor(file),
+        ),
+      );
     }
     final res = await request.send();
     final body = await res.stream.bytesToString();
@@ -489,10 +559,13 @@ class Api {
 
   static Future<void> deleteHeroImage(String token, String id) async {
     final res = await _request(token, 'DELETE', '/community/admin/hero/$id');
-    if (res.statusCode != 200) throw Exception('Failed to delete image: ${res.body}');
+    if (res.statusCode != 200)
+      throw Exception('Failed to delete image: ${res.body}');
   }
 
-  static Future<Map<String, dynamic>> getEventTicketSettings(String token) async {
+  static Future<Map<String, dynamic>> getEventTicketSettings(
+    String token,
+  ) async {
     final data = await _getMap(
       token,
       '/community/admin/event-ticket',
@@ -501,7 +574,10 @@ class Api {
     return (data['settings'] as Map?)?.cast<String, dynamic>() ?? const {};
   }
 
-  static Future<void> updateEventTicketBackground(String token, String url) async {
+  static Future<void> updateEventTicketBackground(
+    String token,
+    String url,
+  ) async {
     final res = await _request(
       token,
       'PATCH',
@@ -520,12 +596,14 @@ class Api {
       Uri.parse('$baseUrl/community/admin/upload'),
     );
     request.headers['Authorization'] = 'Bearer $token';
-    request.files.add(await http.MultipartFile.fromPath(
-      'file',
-      file.path,
-      filename: file.name.isEmpty ? 'image.jpg' : file.name,
-      contentType: _mediaTypeFor(file),
-    ));
+    request.files.add(
+      await http.MultipartFile.fromPath(
+        'file',
+        file.path,
+        filename: file.name.isEmpty ? 'image.jpg' : file.name,
+        contentType: _mediaTypeFor(file),
+      ),
+    );
     final res = await request.send();
     final body = await res.stream.bytesToString();
     if (res.statusCode != 201) throw Exception('Upload failed: $body');
@@ -534,11 +612,17 @@ class Api {
   }
 
   static Future<List<dynamic>> getCommunityMembers(String token) async {
-    final data = await _getMap(token, '/community/admin/members', 'Failed to load members');
+    final data = await _getMap(
+      token,
+      '/community/admin/members',
+      'Failed to load members',
+    );
     return (data['members'] as List?) ?? const [];
   }
 
-  static Future<Map<String, dynamic>> getMembershipSettings(String token) async {
+  static Future<Map<String, dynamic>> getMembershipSettings(
+    String token,
+  ) async {
     final data = await _getMap(
       token,
       '/community/admin/membership',
@@ -564,9 +648,18 @@ class Api {
     return (data['plan'] as Map?)?.cast<String, dynamic>() ?? const {};
   }
 
-  static Future<void> createCommunityMember(String token, Map<String, dynamic> data) async {
-    final res = await _request(token, 'POST', '/community/admin/members', body: data);
-    if (res.statusCode != 201) throw Exception('Failed to add member: ${res.body}');
+  static Future<void> createCommunityMember(
+    String token,
+    Map<String, dynamic> data,
+  ) async {
+    final res = await _request(
+      token,
+      'POST',
+      '/community/admin/members',
+      body: data,
+    );
+    if (res.statusCode != 201)
+      throw Exception('Failed to add member: ${res.body}');
   }
 
   static Future<void> updateCommunityMember(
@@ -574,13 +667,20 @@ class Api {
     String id,
     Map<String, dynamic> data,
   ) async {
-    final res = await _request(token, 'PATCH', '/community/admin/members/$id', body: data);
-    if (res.statusCode != 200) throw Exception('Failed to update member: ${res.body}');
+    final res = await _request(
+      token,
+      'PATCH',
+      '/community/admin/members/$id',
+      body: data,
+    );
+    if (res.statusCode != 200)
+      throw Exception('Failed to update member: ${res.body}');
   }
 
   static Future<void> deleteCommunityMember(String token, String id) async {
     final res = await _request(token, 'DELETE', '/community/admin/members/$id');
-    if (res.statusCode != 200) throw Exception('Failed to delete member: ${res.body}');
+    if (res.statusCode != 200)
+      throw Exception('Failed to delete member: ${res.body}');
   }
 
   static Map<String, dynamic> jsonDecode(String body) =>
