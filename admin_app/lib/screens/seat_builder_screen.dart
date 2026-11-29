@@ -1204,6 +1204,43 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
     );
   }
 
+  Color _colorForCategory(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('platinum')) return const Color(0xFFBFC4D4);
+    if (lower.contains('gold')) return const Color(0xFFE0A33A);
+    if (lower.contains('reclin')) return const Color(0xFF6FBF8B);
+    if (lower.contains('wheel') ||
+        lower.contains('handicap') ||
+        lower.contains('access')) {
+      return const Color(0xFF5B8DEF);
+    }
+    if (lower.contains('premium') || lower.contains('royal')) {
+      return const Color(0xFFD99A3D);
+    }
+    if (lower.contains('prime') || lower.contains('balcony')) {
+      return const Color(0xFF4FA3C7);
+    }
+    if (lower.contains('classic') || lower.contains('standard')) {
+      return const Color(0xFF4FA3C7);
+    }
+    const palette = [
+      Color(0xFF4FA3C7),
+      Color(0xFF6FBF8B),
+      Color(0xFFE0A33A),
+      Color(0xFFB77FD4),
+      Color(0xFFE06D6D),
+      Color(0xFF5B8DEF),
+      Color(0xFFD4B483),
+    ];
+    return palette[name.hashCode.abs() % palette.length];
+  }
+
+  Color _colorForCell(Map<String, dynamic> cell) {
+    final category = (cell['category_name'] ?? '').toString().trim();
+    if (category.isNotEmpty) return _colorForCategory(category);
+    return _colorFor((cell['type'] ?? 'standard').toString());
+  }
+
   Color _colorFor(String type) {
     switch (type) {
       case 'premium':
@@ -1791,7 +1828,7 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                 child: Row(
                   children: [
                     SizedBox(
-                      width: 48,
+                      width: 34,
                       child: TextField(
                         controller: _rowLabelCtrls.putIfAbsent(
                           y,
@@ -1801,9 +1838,25 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                                 : '',
                           ),
                         ),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFFC8FF1F),
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold,
+                        ),
                         decoration: const InputDecoration(
                           isDense: true,
                           hintText: 'A',
+                          hintStyle: TextStyle(
+                            color: Color(0xFF71717A),
+                            fontSize: 13,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: Color(0xFFC8FF1F)),
+                          ),
+                          contentPadding: EdgeInsets.zero,
                         ),
                         onChanged: (val) {
                           for (final cell in row) {
@@ -1817,7 +1870,7 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                         },
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 10),
                     Row(
                       children: row.asMap().entries.map((e) {
                         final x = e.key;
@@ -1827,6 +1880,12 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                         final span = (cell['col_span'] ?? 1) as int;
                         final isSeat =
                             cell['type'] != 'gap' && cell['type'] != 'empty';
+                        final seatColor = _colorForCell(cell);
+                        final textColor =
+                            ThemeData.estimateBrightnessForColor(seatColor) ==
+                                Brightness.dark
+                            ? Colors.white
+                            : Colors.black87;
                         return Padding(
                           padding: const EdgeInsets.only(right: 4),
                           child: GestureDetector(
@@ -1837,7 +1896,7 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                               alignment: Alignment.center,
                               decoration: isSeat
                                   ? BoxDecoration(
-                                      color: _colorFor(cell['type']),
+                                      color: seatColor,
                                       borderRadius: BorderRadius.circular(8),
                                       border: Border.all(
                                         color: Colors.white.withValues(
@@ -1846,8 +1905,9 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                                       ),
                                       boxShadow: [
                                         BoxShadow(
-                                          color: _colorFor(cell['type'])
-                                              .withValues(alpha: 0.22),
+                                          color: seatColor.withValues(
+                                            alpha: 0.22,
+                                          ),
                                           blurRadius: 6,
                                           offset: const Offset(0, 2),
                                         ),
@@ -1857,10 +1917,10 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                               child: isSeat
                                   ? Text(
                                       (cell['label'] ?? '').toString(),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w600,
-                                        color: Colors.white,
+                                        color: textColor,
                                       ),
                                     )
                                   : null,
