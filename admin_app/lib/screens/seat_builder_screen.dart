@@ -31,6 +31,7 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
   bool _loadingAuditoriums = false;
   bool _loadingLayout = false;
   bool _importing = false;
+  double _zoom = 1.0;
 
   List<List<Map<String, dynamic>>> _grid = [];
   int _rows = 10;
@@ -1178,11 +1179,27 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
         _renumberRow(y);
       }
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fitToWidth();
+    });
     AppToast.show(
       context,
       '${detection.seatCount} seats imported. Review the grid, then save.',
       type: AppToastType.success,
     );
+  }
+
+  void _setZoom(double value) {
+    setState(() => _zoom = value.clamp(0.08, 1.4).toDouble());
+  }
+
+  void _fitToWidth() {
+    if (!mounted || _grid.isEmpty || _grid[0].isEmpty) return;
+    final cols = _grid[0].length;
+    final width = MediaQuery.of(context).size.width;
+    final available = width - 86; // screen padding + row letters
+    final fit = available / (cols * 44.0);
+    setState(() => _zoom = fit.clamp(0.08, 1.0).toDouble());
   }
 
   Widget _legend(String label, Color color) {
@@ -1803,6 +1820,41 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
         ],
       ),
       const SizedBox(height: 12),
+      if (!_loadingLayout && _grid.isNotEmpty)
+        Row(
+          children: [
+            const Text(
+              'Zoom',
+              style: TextStyle(fontSize: 11, color: Color(0xFFA1A1AA)),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _setZoom(_zoom - 0.1),
+              icon: const Icon(Icons.remove, size: 18),
+            ),
+            Expanded(
+              child: Slider(
+                value: _zoom,
+                min: 0.08,
+                max: 1.4,
+                onChanged: _setZoom,
+              ),
+            ),
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _setZoom(_zoom + 0.1),
+              icon: const Icon(Icons.add, size: 18),
+            ),
+            SizedBox(
+              width: 38,
+              child: Text(
+                '${(_zoom * 100).round()}%',
+                style: const TextStyle(fontSize: 11, color: Color(0xFFF4F4F5)),
+              ),
+            ),
+            TextButton(onPressed: _fitToWidth, child: const Text('Fit')),
+          ],
+        ),
       if (_loadingLayout)
         const Padding(
           padding: EdgeInsets.symmetric(vertical: 24),
@@ -1821,56 +1873,74 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
               );
               if (!hasSeats) {
                 // Section break: keep the vertical gap, but no empty row boxes.
-                return const SizedBox(height: 18);
+                return SizedBox(height: (18.0 * _zoom).clamp(4.0, 18.0));
               }
+              final seatSize = 40.0 * _zoom;
+              final seatGap = 4.0 * _zoom;
+              final rowGap = (6.0 * _zoom).clamp(2.0, 6.0);
+              final rowLabel = row.isNotEmpty
+                  ? (row[0]['row_label'] ?? '').toString()
+                  : '';
               return Padding(
-                padding: const EdgeInsets.only(bottom: 6),
+                padding: EdgeInsets.only(bottom: rowGap),
                 child: Row(
                   children: [
                     SizedBox(
-                      width: 34,
-                      child: TextField(
-                        controller: _rowLabelCtrls.putIfAbsent(
-                          y,
-                          () => TextEditingController(
-                            text: row.isNotEmpty
-                                ? (row[0]['row_label'] ?? '')
-                                : '',
-                          ),
-                        ),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(0xFFC8FF1F),
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                        ),
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          hintText: 'A',
-                          hintStyle: TextStyle(
-                            color: Color(0xFF71717A),
-                            fontSize: 13,
-                          ),
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: UnderlineInputBorder(
-                            borderSide: BorderSide(color: Color(0xFFC8FF1F)),
-                          ),
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        onChanged: (val) {
-                          for (final cell in row) {
-                            if (cell['type'] == 'gap' ||
-                                cell['type'] == 'empty')
-                              continue;
-                            cell['row_label'] = val;
-                          }
-                          _renumberRow(y);
-                          setState(() {});
-                        },
-                      ),
+                      width: _zoom < 0.6
+                          ? (20.0 * _zoom).clamp(14.0, 30.0)
+                          : 34,
+                      child: _zoom < 0.6
+                          ? Center(
+                              child: Text(
+                                rowLabel,
+                                overflow: TextOverflow.clip,
+                                style: TextStyle(
+                                  color: const Color(0xFFC8FF1F),
+                                  fontSize: (12.0 * _zoom).clamp(5.0, 12.0),
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            )
+                          : TextField(
+                              controller: _rowLabelCtrls.putIfAbsent(
+                                y,
+                                () => TextEditingController(text: rowLabel),
+                              ),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Color(0xFFC8FF1F),
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                              ),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                hintText: 'A',
+                                hintStyle: TextStyle(
+                                  color: Color(0xFF71717A),
+                                  fontSize: 13,
+                                ),
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: UnderlineInputBorder(
+                                  borderSide: BorderSide(
+                                    color: Color(0xFFC8FF1F),
+                                  ),
+                                ),
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                              onChanged: (val) {
+                                for (final cell in row) {
+                                  if (cell['type'] == 'gap' ||
+                                      cell['type'] == 'empty')
+                                    continue;
+                                  cell['row_label'] = val;
+                                }
+                                _renumberRow(y);
+                                setState(() {});
+                              },
+                            ),
                     ),
-                    const SizedBox(width: 10),
+                    SizedBox(width: _zoom < 0.6 ? 4 : 10),
                     Row(
                       children: row.asMap().entries.map((e) {
                         final x = e.key;
@@ -1887,17 +1957,19 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                             ? Colors.white
                             : Colors.black87;
                         return Padding(
-                          padding: const EdgeInsets.only(right: 4),
+                          padding: EdgeInsets.only(right: seatGap),
                           child: GestureDetector(
                             onTap: () => _onCellTap(x, y),
                             child: Container(
-                              width: 40.0 * span + 4.0 * (span - 1),
-                              height: 40,
+                              width: seatSize * span + seatGap * (span - 1),
+                              height: seatSize,
                               alignment: Alignment.center,
                               decoration: isSeat
                                   ? BoxDecoration(
                                       color: seatColor,
-                                      borderRadius: BorderRadius.circular(8),
+                                      borderRadius: BorderRadius.circular(
+                                        (8.0 * _zoom).clamp(2.0, 8.0),
+                                      ),
                                       border: Border.all(
                                         color: Colors.white.withValues(
                                           alpha: 0.18,
@@ -1908,17 +1980,26 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                                           color: seatColor.withValues(
                                             alpha: 0.22,
                                           ),
-                                          blurRadius: 6,
-                                          offset: const Offset(0, 2),
+                                          blurRadius: (6.0 * _zoom).clamp(
+                                            0.0,
+                                            6.0,
+                                          ),
+                                          offset: Offset(
+                                            0,
+                                            (2.0 * _zoom).clamp(0.0, 2.0),
+                                          ),
                                         ),
                                       ],
                                     )
                                   : null,
-                              child: isSeat
+                              child: isSeat && _zoom >= 0.35
                                   ? Text(
                                       (cell['label'] ?? '').toString(),
                                       style: TextStyle(
-                                        fontSize: 10,
+                                        fontSize: (10.0 * _zoom).clamp(
+                                          5.0,
+                                          10.0,
+                                        ),
                                         fontWeight: FontWeight.w600,
                                         color: textColor,
                                       ),
