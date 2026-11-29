@@ -10,12 +10,18 @@ class SeatMapDetection {
   final int seatCount;
   final List<int> seatsPerRow;
 
+  /// Downscaled copy of the uploaded chart for the confirmation preview.
+  /// Keeping this small prevents a full-resolution decode from exhausting
+  /// memory on phones with large camera images.
+  final Uint8List preview;
+
   const SeatMapDetection({
     required this.grid,
     required this.rows,
     required this.cols,
     required this.seatCount,
     required this.seatsPerRow,
+    required this.preview,
   });
 }
 
@@ -26,22 +32,50 @@ class SeatMapDetection {
 /// column grid so aisles stay as gaps.
 class SeatMapDetector {
   static const int _targetWidth = 1100;
+  static const int _targetHeight = 1400;
+  static const double _maxScale = 2.0;
   static const int _maxSeatSplit = 6;
 
   static Future<SeatMapDetection> detect(Uint8List bytes) async {
-    final codec = await ui.instantiateImageCodec(
-      bytes,
-      targetWidth: _targetWidth,
-    );
+    ui.Codec codec;
+    try {
+      // Read the dimensions first so very tall photos cannot allocate a huge
+      // RGBA buffer. Small charts are upscaled (up to 2x) so their tiles are
+      // easier to separate after resizing.
+      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      final descriptor = await ui.ImageDescriptor.encoded(buffer);
+      final scale = math.min(
+        _maxScale,
+        math.min(
+          _targetWidth / descriptor.width,
+          _targetHeight / descriptor.height,
+        ),
+      );
+      final targetWidth = math.max(1, (descriptor.width * scale).round());
+      final targetHeight = math.max(1, (descriptor.height * scale).round());
+      descriptor.dispose();
+      buffer.dispose();
+      codec = await ui.instantiateImageCodec(
+        bytes,
+        targetWidth: targetWidth,
+        targetHeight: targetHeight,
+      );
+    } catch (_) {
+      codec = await ui.instantiateImageCodec(bytes, targetWidth: _targetWidth);
+    }
     final frame = await codec.getNextFrame();
     final image = frame.image;
     final width = image.width;
     final height = image.height;
     final byteData = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+    final previewData = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     if (byteData == null) {
       throw StateError('Could not read the image pixels.');
     }
+    final preview = previewData == null
+        ? Uint8List(0)
+        : Uint8List.fromList(previewData.buffer.asUint8List());
     final rgba = byteData.buffer.asUint8List();
 
     // 1. Ink mask: coloured fills and dark-grey blocks, but not the white
@@ -104,12 +138,13 @@ class SeatMapDetector {
       }
     }
     if (bands.isEmpty) {
-      return const SeatMapDetection(
-        grid: [],
+      return SeatMapDetection(
+        grid: const [],
         rows: 0,
         cols: 0,
         seatCount: 0,
-        seatsPerRow: [],
+        seatsPerRow: const [],
+        preview: preview,
       );
     }
 
@@ -152,7 +187,21 @@ class SeatMapDetector {
         rawRuns.add([start, last]);
       }
 
+      final anchors = rawRuns
+          .where((run) => (run[1] - run[0] + 1) >= bandHeight * 0.55)
+          .toList();
+      var leftBound = 0;
+      var rightBound = width - 1;
+      if (anchors.isNotEmpty) {
+        leftBound = anchors.map((run) => run[0]).reduce(math.min);
+        rightBound = anchors.map((run) => run[1]).reduce(math.max);
+      }
+
       for (final run in rawRuns) {
+        // Row letters and section labels sit outside the block of real seats.
+        if (anchors.isNotEmpty && (run[1] < leftBound || run[0] > rightBound)) {
+          continue;
+        }
         final runWidth = run[1] - run[0] + 1;
         // Ignore text fragments and hairline noise.
         if (runWidth < math.max(5, bandHeight * 0.32)) continue;
@@ -171,12 +220,13 @@ class SeatMapDetector {
       }
     }
     if (allRuns.isEmpty) {
-      return const SeatMapDetection(
-        grid: [],
+      return SeatMapDetection(
+        grid: const [],
         rows: 0,
         cols: 0,
         seatCount: 0,
-        seatsPerRow: [],
+        seatsPerRow: const [],
+        preview: preview,
       );
     }
 
@@ -204,12 +254,18 @@ class SeatMapDetector {
     clusters.sort((a, b) => a.center.compareTo(b.center));
     final cols = clusters.length;
     if (cols == 0) {
-      return const SeatMapDetection(
-        grid: [],
+      return SeatMapDetection(
+        grid: const [],
         rows: 0,
         cols: 0,
         seatCount: 0,
-        seatsPerRow: [],
+        seatsPerRow: const [],
+        preview: preview,
+      );
+    }
+    if (bands.length > 60 || cols > 90) {
+      throw StateError(
+        'This chart is too large to map automatically (${bands.length} rows × $cols columns). Crop it to just the seating area and try again.',
       );
     }
     final clusterIndex = <_Cluster, int>{
@@ -263,12 +319,18 @@ class SeatMapDetector {
     }
 
     final seatCount = seatsPerRow.fold<int>(0, (sum, value) => sum + value);
+    if (seatCount > 2500) {
+      throw StateError(
+        'This chart produced $seatCount seats, which is too many to import. Crop it to the seating area and try again.',
+      );
+    }
     return SeatMapDetection(
       grid: grid,
       rows: grid.length,
       cols: cols,
       seatCount: seatCount,
       seatsPerRow: seatsPerRow,
+      preview: preview,
     );
   }
 

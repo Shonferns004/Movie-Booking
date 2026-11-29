@@ -709,7 +709,11 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
   Future<void> _importSeatMap() async {
     if (_importing) return;
     final picker = ImagePicker();
-    final XFile? file = await picker.pickImage(source: ImageSource.gallery);
+    final XFile? file = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 2000,
+      imageQuality: 88,
+    );
     if (file == null) return;
     setState(() => _importing = true);
     try {
@@ -742,9 +746,10 @@ class _SeatBuilderScreenState extends State<SeatBuilderScreen> {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
                     child: Image.memory(
-                      bytes,
+                      detection.preview.isEmpty ? bytes : detection.preview,
                       height: 240,
                       fit: BoxFit.contain,
+                      cacheWidth: 1000,
                       gaplessPlayback: true,
                     ),
                   ),

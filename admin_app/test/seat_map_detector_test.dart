@@ -19,7 +19,26 @@ void main() {
     const seatHeight = 34.0;
     const rowGap = 30.0;
     const seatGap = 18.0;
+
+    final title = ui.ParagraphBuilder(
+      ui.ParagraphStyle(textAlign: ui.TextAlign.center, fontSize: 16),
+    )..pushStyle(ui.TextStyle(color: const ui.Color(0xFF111111)));
+    title.addText('ROYAL STALLS');
+    final titleParagraph = title.build()
+      ..layout(const ui.ParagraphConstraints(width: 200));
+    canvas.drawParagraph(titleParagraph, const ui.Offset(350, 16));
+
     for (var row = 0; row < 5; row++) {
+      final labelBuilder = ui.ParagraphBuilder(ui.ParagraphStyle(fontSize: 14))
+        ..pushStyle(ui.TextStyle(color: const ui.Color(0xFF111111)));
+      labelBuilder.addText(String.fromCharCode(65 + row));
+      final label = labelBuilder.build()
+        ..layout(const ui.ParagraphConstraints(width: 20));
+      canvas.drawParagraph(
+        label,
+        ui.Offset(28, 70 + row * (seatHeight + rowGap)),
+      );
+
       for (var col = 0; col < 8; col++) {
         final aisle = col >= 4 ? 40.0 : 0.0;
         final x = 70.0 + col * (seatWidth + seatGap) + aisle;
@@ -45,7 +64,9 @@ void main() {
 
     final detection = await SeatMapDetector.detect(bytes);
     // ignore: avoid_print
-    print('rows=${detection.rows} cols=${detection.cols} seats=${detection.seatCount} perRow=${detection.seatsPerRow}');
+    print(
+      'rows=${detection.rows} cols=${detection.cols} seats=${detection.seatCount} perRow=${detection.seatsPerRow}',
+    );
     expect(detection.rows, 5);
     expect(detection.seatCount, 40);
     expect(detection.cols, 8);
