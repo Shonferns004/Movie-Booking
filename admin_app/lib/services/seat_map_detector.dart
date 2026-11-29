@@ -64,6 +64,7 @@ class SeatMapDetector {
       codec = await ui.instantiateImageCodec(bytes, targetWidth: _targetWidth);
     }
     final frame = await codec.getNextFrame();
+    codec.dispose();
     final image = frame.image;
     final width = image.width;
     final height = image.height;
